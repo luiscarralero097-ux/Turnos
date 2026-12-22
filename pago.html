@@ -43,13 +43,14 @@ td button { padding:4px 7px; border-width:1px; }
   <table><thead><tr><th>Día</th><th>Horario</th><th>Labor</th><th>Bolsas</th><th>Pago</th><th></th></tr></thead><tbody id="filas"></tbody></table>
 </section>
 <div class="totales">
-  <section>Total de bolsas<output id="total">0</output></section>
+  <section>Total de bolsas<output id="total">0</output><small id="hechas"></small></section>
   <section>Dinero acumulado<output id="dinero">0</output></section>
 </div>
 <label>Pago por bolsa <input type="number" id="precio" min="0" value="20"></label>
+<label>Mínimo de bolsas por día <input type="number" id="minimo" min="0" value="100"></label>
 <script>
 const $ = id => document.getElementById(id);
-let d = { nombre:"", precio:20, filas:[] };
+let d = { nombre:"", precio:20, minimo:100, filas:[] };
 try { d = { ...d, ...JSON.parse(localStorage.getItem("miPago")) }; } catch {}
 let editando = null;
 const guardar = () => {
@@ -61,6 +62,8 @@ $("dia").value = hoy;
 $("mes").value = hoy.slice(0, 7);
 $("nombre").value = d.nombre;
 $("precio").value = d.precio;
+$("minimo").value = d.minimo;
+const pagadas = f => Math.max(f.bolsas, d.minimo);
 
 function boton(texto, accion) {
   const b = document.createElement("button");
@@ -72,7 +75,7 @@ function pintar() {
   const lista = d.filas.filter(f => f.dia.startsWith($("mes").value)).sort((a, b) => a.dia.localeCompare(b.dia));
   $("filas").replaceChildren(...lista.map(f => {
     const tr = document.createElement("tr");
-    [f.dia.slice(8) + "/" + f.dia.slice(5, 7), f.horario, f.labor, f.bolsas, f.bolsas * d.precio]
+    [f.dia.slice(8) + "/" + f.dia.slice(5, 7), f.horario, f.labor, f.bolsas < d.minimo ? `${f.bolsas} + ${d.minimo - f.bolsas}` : f.bolsas, pagadas(f) * d.precio]
       .forEach(v => tr.insertCell().textContent = v);
     tr.insertCell().append(
       boton("✏️", () => {
@@ -88,7 +91,8 @@ function pintar() {
       }));
     return tr;
   }));
-  const total = lista.reduce((s, f) => s + f.bolsas, 0);
+  const total = lista.reduce((s, f) => s + pagadas(f), 0);
+  $("hechas").textContent = `Hechas: ${lista.reduce((s, f) => s + f.bolsas, 0)}`;
   $("total").textContent = total;
   $("dinero").textContent = (total * d.precio).toLocaleString("es");
 }
@@ -110,6 +114,7 @@ $("anadir").onclick = () => {
 $("mes").onchange = pintar;
 $("nombre").oninput = () => { d.nombre = $("nombre").value; guardar(); };
 $("precio").oninput = () => { d.precio = Number($("precio").value) || 0; guardar(); pintar(); };
+$("minimo").oninput = () => { d.minimo = Number($("minimo").value) || 0; guardar(); pintar(); };
 pintar();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>
