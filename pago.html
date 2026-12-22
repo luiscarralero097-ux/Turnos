@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mi Pago</title>
+<link rel="icon" href="icono.png">
+<meta name="theme-color" content="#0b6e8a">
+<style>
+* { box-sizing:border-box; }
+:root { --fondo:#e6f1f5; --papel:#fff; --tinta:#10303f; --hielo:#0b6e8a; --borde:#b9d3dd; }
+@media (prefers-color-scheme: dark) { :root { color-scheme:dark; --fondo:#0b1a22; --papel:#132a35; --tinta:#e4f1f6; --hielo:#62c6e0; --borde:#355463; } }
+body { margin:0 auto; max-width:560px; padding:16px 10px; background:var(--fondo); color:var(--tinta); font-family:"Trebuchet MS","Segoe UI",sans-serif; }
+section { background:var(--papel); border-radius:10px; padding:12px; margin-bottom:12px; }
+label { display:block; margin-bottom:8px; }
+input, select, button { font:inherit; font-size:16px; padding:9px; border-radius:6px; border:1px solid var(--borde); background:var(--papel); color:var(--tinta); }
+label input, label select { display:block; width:100%; }
+button { border:2px solid var(--hielo); font-weight:700; color:var(--hielo); }
+#anadir { width:100%; background:var(--hielo); color:var(--papel); }
+.totales { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.totales section { text-align:center; }
+output { display:block; font-size:2rem; font-weight:700; color:var(--hielo); }
+.tabla { overflow-x:auto; }
+table { width:100%; border-collapse:collapse; font-size:13px; }
+th, td { border:1px solid var(--borde); padding:5px 3px; text-align:center; }
+td button { padding:4px 7px; border-width:1px; }
+</style>
+</head>
+<body>
+<h1>Mi Pago</h1>
+<section>
+  <label>Nombre <input id="nombre"></label>
+  <label>Mes <input type="month" id="mes"></label>
+</section>
+<section>
+  <label>Día <input type="date" id="dia"></label>
+  <label>Horario <select id="horario"><option>7:00 – 6:00</option><option>6:00 – 7:00</option></select></label>
+  <label>Labor <input id="labor" value="Hielo"></label>
+  <label>Bolsas <input id="bolsas" inputmode="tel" placeholder="Ej.: 128 o 53+47"></label>
+  <button id="anadir">Añadir a la tabla</button>
+</section>
+<section class="tabla">
+  <table><thead><tr><th>Día</th><th>Horario</th><th>Labor</th><th>Bolsas</th><th>Pago</th><th></th></tr></thead><tbody id="filas"></tbody></table>
+</section>
+<div class="totales">
+  <section>Total de bolsas<output id="total">0</output></section>
+  <section>Dinero acumulado<output id="dinero">0</output></section>
+</div>
+<label>Pago por bolsa <input type="number" id="precio" min="0" value="20"></label>
+<script>
+const $ = id => document.getElementById(id);
+let d = { nombre:"", precio:20, filas:[] };
+try { d = { ...d, ...JSON.parse(localStorage.getItem("miPago")) }; } catch {}
+let editando = null;
+const guardar = () => {
+  try { localStorage.setItem("miPago", JSON.stringify(d)); }
+  catch { alert("No se pudo guardar en este teléfono."); }
+};
+const hoy = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+$("dia").value = hoy;
+$("mes").value = hoy.slice(0, 7);
+$("nombre").value = d.nombre;
+$("precio").value = d.precio;
+
+function boton(texto, accion) {
+  const b = document.createElement("button");
+  b.textContent = texto;
+  b.onclick = accion;
+  return b;
+}
+function pintar() {
+  const lista = d.filas.filter(f => f.dia.startsWith($("mes").value)).sort((a, b) => a.dia.localeCompare(b.dia));
+  $("filas").replaceChildren(...lista.map(f => {
+    const tr = document.createElement("tr");
+    [f.dia.slice(8) + "/" + f.dia.slice(5, 7), f.horario, f.labor, f.bolsas, f.bolsas * d.precio]
+      .forEach(v => tr.insertCell().textContent = v);
+    tr.insertCell().append(
+      boton("✏️", () => {
+        editando = f;
+        ["dia","horario","labor","bolsas"].forEach(k => $(k).value = f[k]);
+        $("anadir").textContent = "Guardar cambio";
+        $("dia").scrollIntoView();
+      }),
+      boton("✕", () => {
+        if (!confirm("¿Borrar este día?")) return;
+        d.filas = d.filas.filter(x => x !== f);
+        guardar(); pintar();
+      }));
+    return tr;
+  }));
+  const total = lista.reduce((s, f) => s + f.bolsas, 0);
+  $("total").textContent = total;
+  $("dinero").textContent = (total * d.precio).toLocaleString("es");
+}
+$("anadir").onclick = () => {
+  const texto = $("bolsas").value.replace(/\s/g, "");
+  if (!$("dia").value || !/^\d+(\+\d+)*$/.test(texto)) return alert("Pon el día y las bolsas en números.");
+  const fila = { dia:$("dia").value, horario:$("horario").value, labor:$("labor").value.trim(),
+    bolsas: texto.split("+").reduce((s, n) => s + Number(n), 0) };
+  const repetido = d.filas.find(x => x !== editando && x.dia === fila.dia && x.horario === fila.horario);
+  if (repetido && !confirm("Ese día y horario ya está. ¿Reemplazarlo?")) return;
+  d.filas = d.filas.filter(x => x !== editando && x !== repetido);
+  d.filas.push(fila);
+  editando = null;
+  $("anadir").textContent = "Añadir a la tabla";
+  $("bolsas").value = "";
+  $("mes").value = fila.dia.slice(0, 7);
+  guardar(); pintar();
+};
+$("mes").onchange = pintar;
+$("nombre").oninput = () => { d.nombre = $("nombre").value; guardar(); };
+$("precio").oninput = () => { d.precio = Number($("precio").value) || 0; guardar(); pintar(); };
+pintar();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
