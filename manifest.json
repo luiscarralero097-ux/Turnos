@@ -1,0 +1,1 @@
+{"name": "Cuentas de Turno", "short_name": "Turno", "start_url": "./", "display": "standalone", "background_color": "#e6f1f5", "theme_color": "#0b6e8a", "icons": [{"src": "icono.png", "sizes": "512x512", "type": "image/png"}]}
