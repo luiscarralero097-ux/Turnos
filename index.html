@@ -70,6 +70,9 @@ section textarea { display:block; border:1px solid var(--borde); border-radius:6
 .toca { font-weight:700; color:var(--hielo); }
 .toca { white-space:pre-line; }
 .toca.vencida { color:var(--mal); }
+.acciones[hidden] { display:none; }
+#historial li { flex-wrap:wrap; justify-content:flex-start; }
+#historial li span { flex-basis:100%; }
 </style>
 </head>
 <body>
@@ -375,6 +378,14 @@ function pintarLimpieza() {
     p.classList.toggle("vencida", vencidas.length > 0);
   });
 }
+function resumen(t) {
+  return [
+    `Turno ${t.turno}, ${t.fecha}, ${t.nombre}`,
+    `Bolsas: iniciales ${t.hI}, hechas ${t.hH}, a sucursal ${t.hS1}, vendidas ${t.hS2}, finales ${t.hF}`,
+    `Nailon: iniciales ${t.eI}, recibidos ${t.eR}, utilizados ${t.eU}, rotos ${t.eRo}, final ${t.eC ?? t.eF}`,
+    ...textoLimpieza(t.limp), ...textoDetalles(t.extra), ...textoMaquinas(t.maq), ...textoExtra(t.fallo, t.notas)
+  ].join("\n");
+}
 function pintar() {
   pintarLimpieza();
   $("historial").replaceChildren(...cargar().reverse().map(t => {
@@ -396,7 +407,13 @@ function pintar() {
       ver.onclick = () => dialogo(lineas.join("\n"));
       li.append(ver);
     }
-    li.append(borrar);
+    const enviar = document.createElement("button");
+    enviar.textContent = "WhatsApp";
+    enviar.onclick = () => {
+      const msg = resumen(t);
+      dialogo("Resumen del turno. Ábrelo en WhatsApp o cópialo.", { copia: msg, enlace: "https://wa.me/?text=" + encodeURIComponent(msg) });
+    };
+    li.append(enviar, borrar);
     return li;
   }));
 }
