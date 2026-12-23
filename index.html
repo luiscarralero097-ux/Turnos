@@ -74,6 +74,14 @@ section textarea { display:block; border:1px solid var(--borde); border-radius:6
 #historial li { flex-wrap:wrap; justify-content:flex-start; }
 #historial li span { flex-basis:100%; }
 #historial li span { white-space:pre-line; }
+#historial li { border:1px solid var(--borde); border-radius:10px; padding:12px; margin-bottom:10px; }
+#historial li b { font-size:1.35rem; }
+#historial li em { float:right; font-style:normal; font-weight:700; font-size:13px; padding:3px 10px; border-radius:20px; border:2px solid; }
+#historial em.bien { color:var(--bien); }
+#historial em.mal { color:var(--mal); }
+#historial li small { display:block; font-size:14px; margin-top:6px; }
+#historial button.borrar { margin-left:auto; border-color:transparent; background:transparent; color:var(--mal); }
+nav button.punto::after { content:" ●"; color:var(--mal); }
 </style>
 </head>
 <body>
@@ -374,6 +382,7 @@ function pintarLimpieza() {
     const dias = desde ? Math.round((Date.parse(hoyISO) - Date.parse(desde)) / 86400000) : 0;
     return dias >= 3 ? [`⚠ Hay que limpiar la nevera ${k.toUpperCase()}: ${dias} días sin reporte de limpieza.`] : [];
   });
+  document.querySelector('nav [data-v="neveras"]').classList.toggle("punto", vencidas.length > 0);
   document.querySelectorAll(".toca").forEach(p => {
     p.textContent = [texto, ...vencidas].join("\n");
     p.classList.toggle("vencida", vencidas.length > 0);
@@ -418,8 +427,16 @@ function pintar() {
   $("historial").replaceChildren(...cargar().reverse().map(t => {
     const li = document.createElement("li");
     const texto = document.createElement("span");
-    texto.textContent = `${t.fecha}, ${t.turno}, ${t.nombre}: ${t.hH} hechas, ${t.hS2} vendidas`;
-    texto.textContent += revisar(t).map(a => "\n⚠ " + a).join("");
+    const avisos = revisar(t);
+    const parte = (tag, contenido, clase = "") => {
+      const e = document.createElement(tag);
+      e.textContent = contenido;
+      e.className = clase;
+      texto.append(e);
+    };
+    parte("b", `${t.fecha.slice(8)}/${t.fecha.slice(5, 7)}, ${t.turno}`);
+    parte("em", avisos.length ? "Revisar" : "Cuadra", avisos.length ? "mal" : "bien");
+    parte("small", `${t.nombre}: ${t.hH} hechas, ${t.hS2} vendidas` + avisos.map(x => "\n⚠ " + x).join(""));
     const borrar = document.createElement("button");
     borrar.textContent = "Borrar";
     borrar.className = "secundario";
@@ -445,6 +462,7 @@ function pintar() {
     cambiar.textContent = "Editar";
     cambiar.className = "secundario";
     cambiar.onclick = () => editar(t);
+    borrar.className = "borrar";
     li.append(cambiar, enviar, borrar);
     return li;
   }));
