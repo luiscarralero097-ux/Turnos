@@ -73,6 +73,7 @@ section textarea { display:block; border:1px solid var(--borde); border-radius:6
 .acciones[hidden] { display:none; }
 #historial li { flex-wrap:wrap; justify-content:flex-start; }
 #historial li span { flex-basis:100%; }
+#historial li span { white-space:pre-line; }
 </style>
 </head>
 <body>
@@ -386,12 +387,39 @@ function resumen(t) {
     ...textoLimpieza(t.limp), ...textoDetalles(t.extra), ...textoMaquinas(t.maq), ...textoExtra(t.fallo, t.notas)
   ].join("\n");
 }
+// Qué no cuadra en un turno guardado
+function revisar(t) {
+  const a = [];
+  if (t.hH < 0) a.push("Las bolsas hechas salen en negativo.");
+  if (t.eF < 0) a.push("El final de nailon sale en negativo.");
+  if (t.hH !== t.eU) a.push(`Hechas ${t.hH} y nailon utilizado ${t.eU} no coinciden.`);
+  if (t.eC != null && t.eC !== t.eF) a.push(`Nailon: contado ${t.eC}, esperado ${t.eF}.`);
+  if (t.nt != null && t.nt !== t.hF) a.push(`Neveras suman ${t.nt} y las bolsas finales son ${t.hF}.`);
+  for (const [k, max] of Object.entries(NEVERAS))
+    if (t[k] > max) a.push(`La nevera ${k.slice(1)} supera su capacidad.`);
+  return a;
+}
+const desbloquear = () => $("fecha").disabled = $("turno").disabled = false;
+async function editar(t) {
+  if (localStorage.getItem("borrador") && !await preguntar("Se reemplazará lo que está escrito en el formulario. ¿Continuar?")) return;
+  [...CAMPOS, "fallo", "notas"].forEach(id => $(id).value = t[id] ?? "");
+  ["fecha", "turno", "nombre"].forEach(id => $(id).value = t[id]);
+  MAQS.forEach(m => COLS.forEach((_, i) => $(m + "_" + i).value = t.maq?.[m]?.[i] ?? ""));
+  extras().forEach(e => e.value = t.extra?.[e.id] ?? "");
+  Object.keys(NEVERAS).forEach(k => $("lim_" + k).checked = !!t.limp?.[k]);
+  $("fecha").disabled = $("turno").disabled = true;
+  calcular();
+  document.dispatchEvent(new Event("input"));
+  mostrar("turno");
+  dialogo("Corrige lo necesario y toca Guardar. Para salir sin guardar, toca Limpiar.");
+}
 function pintar() {
   pintarLimpieza();
   $("historial").replaceChildren(...cargar().reverse().map(t => {
     const li = document.createElement("li");
     const texto = document.createElement("span");
-    texto.textContent = `${t.fecha}, ${t.turno}, ${t.nombre}: ${t.hH} hechas, ${t.hS2} vendidas${t.cuadra ? "" : " (revisar)"}`;
+    texto.textContent = `${t.fecha}, ${t.turno}, ${t.nombre}: ${t.hH} hechas, ${t.hS2} vendidas`;
+    texto.textContent += revisar(t).map(a => "\n⚠ " + a).join("");
     const borrar = document.createElement("button");
     borrar.textContent = "Borrar";
     borrar.className = "secundario";
@@ -400,11 +428,11 @@ function pintar() {
     };
     li.append(texto);
     const lineas = [...textoLimpieza(t.limp), ...textoDetalles(t.extra), ...textoMaquinas(t.maq), ...textoExtra(t.fallo, t.notas)];
-    if (lineas.length) {
+    {
       const ver = document.createElement("button");
       ver.textContent = "Detalles";
       ver.className = "secundario";
-      ver.onclick = () => dialogo(lineas.join("\n"));
+      ver.onclick = () => dialogo([resumen(t), ...revisar(t)].join("\n"));
       li.append(ver);
     }
     const enviar = document.createElement("button");
@@ -413,7 +441,11 @@ function pintar() {
       const msg = resumen(t);
       dialogo("Resumen del turno. Ábrelo en WhatsApp o cópialo.", { copia: msg, enlace: "https://wa.me/?text=" + encodeURIComponent(msg) });
     };
-    li.append(enviar, borrar);
+    const cambiar = document.createElement("button");
+    cambiar.textContent = "Editar";
+    cambiar.className = "secundario";
+    cambiar.onclick = () => editar(t);
+    li.append(cambiar, enviar, borrar);
     return li;
   }));
 }
@@ -427,7 +459,7 @@ $("guardar").onclick = async () => {
   if (conectando) return dialogo("El historial aún está cargando. Inténtalo en unos segundos.");
   if (cargar().some(x => orden(x) === orden(t)) && !await preguntar("Ese turno ya está guardado. ¿Reemplazarlo?")) return;
   if (errores.length && !await preguntar("Hay avisos sin resolver. ¿Guardar de todas formas?")) return;
-  if (await escribir(t)) { localStorage.removeItem("borrador"); dialogo(navigator.onLine ? "Turno guardado." : "Guardado en el teléfono. Se enviará cuando haya conexión."); }
+  if (await escribir(t)) { localStorage.removeItem("borrador"); desbloquear(); dialogo(navigator.onLine ? "Turno guardado." : "Guardado en el teléfono. Se enviará cuando haya conexión."); }
 };
 
 $("usarAnterior").onclick = () => {
@@ -474,7 +506,7 @@ function limpiar() {
   ["hS1","hS2","eR","eRo"].forEach(id => $(id).value = 0);
   calcular();
 }
-$("limpiar").onclick = async () => { if (await preguntar("¿Vaciar el formulario?")) { limpiar(); localStorage.removeItem("borrador"); } };
+$("limpiar").onclick = async () => { if (await preguntar("¿Vaciar el formulario?")) { limpiar(); desbloquear(); localStorage.removeItem("borrador"); } };
 
 CAMPOS.forEach(id => {
   $(id).min = 0;
