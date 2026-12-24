@@ -84,6 +84,7 @@ section textarea { display:block; border:1px solid var(--borde); border-radius:6
 nav button.punto::after { content:" ●"; color:var(--mal); }
 .marca { display:block; width:100%; border-radius:12px; margin-bottom:10px; }
 h1 { font-size:1.3rem; }
+.flotante { position:fixed; left:12px; right:12px; bottom:90px; z-index:20; padding:14px; border-radius:10px; background:var(--bien); color:var(--papel); font-weight:700; text-align:center; }
 </style>
 </head>
 <body>
@@ -318,6 +319,20 @@ async function escribir(t, borrar = false) {
   }
 }
 
+let usuario = "", esJefe = false;
+async function huella(s) {
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+function aviso(texto) {
+  const a = document.createElement("div");
+  a.className = "flotante";
+  a.setAttribute("role", "status");
+  a.textContent = texto;
+  document.body.append(a);
+  setTimeout(() => a.remove(), 3500);
+}
+const textoCambios = t => (t.cambios || []).map(c => `Editado por ${c.por} el ${c.cuando}`);
 function conectar() {
   const estado = t => $("estado").textContent = t;
   if (!window.firebase) return estado("Abre la app una vez con internet para terminar de instalarla.");
@@ -338,6 +353,9 @@ function conectar() {
   let parar = null;
   auth.onAuthStateChanged(user => {
     $("login").hidden = !!user;
+    usuario = user?.email.split("@")[0] ?? "";
+    esJefe = false;
+    if (user) huella(user.email).then(x => { esJefe = x === "63832b80fad409df5b9fc04a52edcc4c12076bb7366cebe942ab561f07582bc0"; pintar(); });
     parar?.();
     if (!user) { conectando = true; nube = []; return pintar(); }
     parar = fs.collection("turnos").onSnapshot({ includeMetadataChanges: true }, snap => {
@@ -426,7 +444,10 @@ function revisar(t) {
     if (t[k] > max) a.push(`La nevera ${k.slice(1)} supera su capacidad.`);
   return a;
 }
-const desbloquear = () => $("fecha").disabled = $("turno").disabled = false;
+const desbloquear = () => {
+  $("fecha").disabled = $("turno").disabled = false;
+  $("nombre").value = localStorage.getItem("nombre") || $("nombre").value;
+};
 async function editar(t) {
   if (localStorage.getItem("borrador") && !await preguntar("Se reemplazará lo que está escrito en el formulario. ¿Continuar?")) return;
   [...CAMPOS, "fallo", "notas"].forEach(id => $(id).value = t[id] ?? "");
@@ -485,7 +506,7 @@ function pintar() {
     };
     parte("b", `${t.fecha.slice(8)}/${t.fecha.slice(5, 7)}, ${t.turno}`);
     parte("em", avisos.length ? "Revisar" : "Cuadra", avisos.length ? "mal" : "bien");
-    parte("small", `${t.nombre}: ${t.hH} hechas, ${t.hS2} vendidas` + avisos.map(x => "\n⚠ " + x).join(""));
+    parte("small", `${t.nombre}: ${t.hH} hechas, ${t.hS2} vendidas` + avisos.map(x => "\n⚠ " + x).join("") + textoCambios(t).slice(-1).map(x => "\n✏️ " + x).join(""));
     const borrar = document.createElement("button");
     borrar.textContent = "Borrar";
     borrar.className = "secundario";
@@ -498,7 +519,7 @@ function pintar() {
       const ver = document.createElement("button");
       ver.textContent = "Detalles";
       ver.className = "secundario";
-      ver.onclick = () => dialogo([resumen(t), ...revisar(t)].join("\n"));
+      ver.onclick = () => dialogo([resumen(t), ...revisar(t), ...textoCambios(t)].join("\n"));
       li.append(ver);
     }
     const enviar = document.createElement("button");
@@ -512,7 +533,8 @@ function pintar() {
     cambiar.className = "secundario";
     cambiar.onclick = () => editar(t);
     borrar.className = "borrar";
-    li.append(cambiar, enviar, borrar);
+    li.append(cambiar, enviar);
+    if (esJefe) li.append(borrar);
     return li;
   }));
 }
@@ -524,9 +546,13 @@ $("guardar").onclick = async () => {
     return dialogo("Completa fecha, nombre, bolsas y nailon con números válidos.");
   const t = { fecha, turno, nombre, ...d, cuadra: !errores.length, maq: leerMaquinas(), fallo: $("fallo").value.trim(), notas: $("notas").value.trim(), extra: leerExtras(), limp: leerLimpieza() };
   if (conectando) return dialogo("El historial aún está cargando. Inténtalo en unos segundos.");
-  if (cargar().some(x => orden(x) === orden(t)) && !await preguntar("Ese turno ya está guardado. ¿Reemplazarlo?")) return;
+  const previo = cargar().find(x => orden(x) === orden(t));
+  const deOtro = previo && (previo.autor ? previo.autor !== usuario : previo.nombre !== t.nombre);
+  if (previo && !await preguntar(deOtro ? `¡Atención! Ese turno lo guardó ${previo.nombre}. ¿Seguro que quieres reemplazarlo?` : "Ese turno ya está guardado. ¿Reemplazarlo?")) return;
+  t.autor = previo?.autor ?? usuario;
+  if (previo) t.cambios = [...(previo.cambios || []), { por: usuario, cuando: new Date().toLocaleString("es", { dateStyle: "short", timeStyle: "short" }) }].slice(-5);
   if (errores.length && !await preguntar("Hay avisos sin resolver. ¿Guardar de todas formas?")) return;
-  if (await escribir(t)) { localStorage.removeItem("borrador"); desbloquear(); dialogo(navigator.onLine ? "Turno guardado." : "Guardado en el teléfono. Se enviará cuando haya conexión."); }
+  if (await escribir(t)) { localStorage.removeItem("borrador"); desbloquear(); aviso(navigator.onLine ? "Turno guardado ✓" : "Guardado en el teléfono ✓ Se enviará con conexión."); }
 };
 
 $("usarAnterior").onclick = () => {
@@ -593,6 +619,8 @@ const hoy = new Date();
 $("fecha").value = new Date(hoy - hoy.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 limpiar();
 restaurar();
+if (!$("nombre").value) $("nombre").value = localStorage.getItem("nombre") || "";
+$("nombre").addEventListener("input", () => localStorage.setItem("nombre", $("nombre").value));
 conectar();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 </script>
