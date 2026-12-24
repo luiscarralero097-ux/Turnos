@@ -172,6 +172,12 @@ h1 { font-size:1.3rem; }
 
   <div id="v-historial" hidden>
   <section>
+    <h2>Resumen</h2>
+    <select id="periodo" aria-label="Periodo"><option value="s0">Esta semana</option><option value="s1">Semana pasada</option><option value="m0">Este mes</option><option value="m1">Mes pasado</option></select>
+    <div id="resumen"></div>
+    <button id="resumenWa" class="secundario">Enviar resumen por WhatsApp</button>
+  </section>
+  <section>
     <h2>Historial</h2>
     <p id="estado"></p>
     <ul id="historial"></ul>
@@ -343,12 +349,21 @@ function conectar() {
     }, () => estado("Sin permiso para leer el historial. Revisa las reglas."));
   });
   $("entrar").onclick = () => auth.signInWithEmailAndPassword($("correo").value.trim(), $("clave").value)
-    .catch(() => dialogo("No se pudo entrar. Revisa correo, contraseña y conexión."));
+    .catch(e => {
+    const causa = {
+      "auth/invalid-credential": "El correo o la contraseña no son correctos.",
+      "auth/invalid-login-credentials": "El correo o la contraseña no son correctos.",
+      "auth/network-request-failed": "No hay conexión con el servidor. Prueba otra red.",
+      "auth/too-many-requests": "Demasiados intentos. Espera unos minutos."
+    }[e.code] || "No se pudo entrar.";
+    dialogo(`${causa} (${e.code})`);
+  });
 }
 
 /* Borrador: lo escrito no se pierde si se cierra la app */
-const campos = () => [...document.querySelectorAll("main input, main select, main textarea")].filter(e => e.id && !e.closest("#login"));
-document.addEventListener("input", () => {
+const campos = () => [...document.querySelectorAll("main input, main select, main textarea")].filter(e => e.id && e.id !== "periodo" && !e.closest("#login"));
+document.addEventListener("input", e => {
+  if (e.target.id === "periodo") return;
   try { localStorage.setItem("borrador", JSON.stringify(Object.fromEntries(campos().map(e => [e.id, e.type === "checkbox" ? e.checked : e.value])))); } catch {}
 });
 function restaurar() {
@@ -425,8 +440,39 @@ async function editar(t) {
   mostrar("turno");
   dialogo("Corrige lo necesario y toca Guardar. Para salir sin guardar, toca Limpiar.");
 }
+const iso = f => new Date(f - f.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+function datosResumen() {
+  const [tipo, atras] = $("periodo").value, n = Number(atras), hoy = new Date();
+  const y = hoy.getFullYear(), m = hoy.getMonth(), lunes = hoy.getDate() - (hoy.getDay() + 6) % 7 - 7 * n;
+  const desde = iso(tipo === "s" ? new Date(y, m, lunes) : new Date(y, m - n, 1));
+  const hasta = iso(tipo === "s" ? new Date(y, m, lunes + 6) : new Date(y, m - n + 1, 0));
+  const lista = cargar().filter(t => t.fecha >= desde && t.fecha <= hasta);
+  const suma = k => lista.reduce((a, t) => a + (t[k] || 0), 0);
+  return { desde, hasta, filas: [
+    ["Turnos guardados", lista.length], ["Bolsas hechas", suma("hH")], ["Vendidas aquí", suma("hS2")],
+    ["Enviadas a la sucursal", suma("hS1")], ["Nailon utilizado", suma("eU")], ["Nailon roto", suma("eRo")],
+    ["Turnos para revisar", lista.filter(t => revisar(t).length).length]
+  ] };
+}
+function pintarResumen() {
+  $("resumen").replaceChildren(...datosResumen().filas.map(([nombre, valor]) => {
+    const fila = document.createElement("div"), v = document.createElement("b");
+    fila.className = "fila";
+    v.textContent = valor;
+    fila.append(nombre, v);
+    return fila;
+  }));
+}
+document.addEventListener("change", e => { if (e.target.id === "periodo") pintarResumen(); });
+document.addEventListener("click", e => {
+  if (e.target.id !== "resumenWa") return;
+  const { desde, hasta, filas } = datosResumen();
+  const msg = [`Resumen To’ Fresco del ${desde} al ${hasta}`, ...filas.map(f => f.join(": "))].join("\n");
+  dialogo("Ábrelo en WhatsApp o cópialo.", { copia: msg, enlace: "https://wa.me/?text=" + encodeURIComponent(msg) });
+});
 function pintar() {
   pintarLimpieza();
+  pintarResumen();
   $("historial").replaceChildren(...cargar().reverse().map(t => {
     const li = document.createElement("li");
     const texto = document.createElement("span");
