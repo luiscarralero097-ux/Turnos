@@ -618,6 +618,17 @@ $("ltf").addEventListener("input", calcular);
 const hoy = new Date();
 $("fecha").value = new Date(hoy - hoy.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 limpiar();
+// Antes de las 8:00 es la noche de ayer; desde las 19:00, la noche de hoy
+function proponerTurno() {
+  const f = new Date(), hora = f.getHours();
+  if (hora < 8) f.setDate(f.getDate() - 1);
+  $("fecha").value = new Date(f - f.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  $("turno").value = hora < 8 || hora >= 19 ? "Noche" : "Día";
+}
+proponerTurno();
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !localStorage.getItem("borrador") && !$("fecha").disabled && !$("hI").value && !$("hF").value) proponerTurno();
+});
 restaurar();
 if (!$("nombre").value) $("nombre").value = localStorage.getItem("nombre") || "";
 $("nombre").addEventListener("input", () => localStorage.setItem("nombre", $("nombre").value));
